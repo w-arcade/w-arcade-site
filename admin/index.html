@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>W Arcade Admin</title>
+<style>
+  :root { --night:#0D0524; --grape:#1A0B3D; --card:#251356; --line:#3A2577; --dim:#A99BD6; --white:#fff;
+          --yellow:#FFD23F; --lime:#8CFF3A; --pink:#FF3D8B; --sky:#2EE0FF; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--grape); color:var(--white); font:15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  header { display:flex; align-items:center; gap:16px; padding:14px 24px; background:var(--night); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:2; }
+  header b { font-size:20px; letter-spacing:.5px; } header b span { color:var(--yellow); }
+  nav { display:flex; gap:6px; flex:1; } nav button { background:none; border:0; color:var(--dim); font:inherit; font-weight:700; padding:8px 12px; border-radius:10px; cursor:pointer; }
+  nav button.on { background:var(--card); color:var(--white); }
+  main { max-width:1100px; margin:0 auto; padding:24px; }
+  h2 { margin:28px 0 10px; font-size:13px; letter-spacing:1.4px; color:var(--yellow); text-transform:uppercase; }
+  h2:first-child { margin-top:0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:12px; }
+  .kpi .n { font-size:28px; font-weight:800; } .kpi .l { color:var(--dim); font-size:13px; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th, td { text-align:right; padding:7px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th:first-child, td:first-child { text-align:left; } th { color:var(--dim); font-weight:600; font-size:12px; }
+  tr:last-child td { border-bottom:0; }
+  .muted { color:var(--dim); } .err { color:var(--pink); font-weight:700; } .ok { color:var(--lime); font-weight:700; }
+  input, select, textarea { background:var(--night); color:var(--white); border:1px solid var(--line); border-radius:10px; padding:8px 10px; font:inherit; width:100%; }
+  label { display:block; font-size:12px; color:var(--dim); margin-bottom:4px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px; }
+  .btn { background:var(--lime); color:var(--night); border:0; border-radius:10px; padding:9px 16px; font:inherit; font-weight:800; cursor:pointer; }
+  .btn.alt { background:var(--card); color:var(--white); border:1px solid var(--line); }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .partner { margin-bottom:16px; } .partner h3 { margin:0; font-size:18px; flex:1; }
+  .pill { font-size:11px; font-weight:800; padding:3px 8px; border-radius:99px; background:var(--line); color:var(--dim); }
+  .pill.on { background:var(--lime); color:var(--night); }
+  .reward { border-top:1px solid var(--line); padding:10px 0; display:flex; gap:12px; align-items:center; }
+  .reward:first-of-type { margin-top:12px; }
+  .reward .t { flex:1; } .reward .t small { color:var(--dim); display:block; }
+  dialog { background:var(--grape); color:var(--white); border:1px solid var(--line); border-radius:18px; padding:20px; width:min(620px, 94vw); }
+  dialog::backdrop { background:rgba(13,5,36,.7); }
+  #login { max-width:420px; margin:12vh auto; text-align:center; }
+  #login .card { text-align:left; }
+  .today td { color:var(--yellow); font-weight:700; }
+</style>
+</head>
+<body>
+<div id="login" hidden>
+  <h1 style="font-size:28px">W <span style="color:var(--yellow)">Arcade</span> Admin</h1>
+  <div class="card">
+    <label for="email">Admin email</label>
+    <input id="email" type="email" autocomplete="email" placeholder="arcade@winner2x.com">
+    <p class="row" style="margin-top:12px"><button class="btn" id="send">Email me a sign-in link</button></p>
+    <p id="loginMsg" class="muted">We'll email a link. Open it in this browser and you're in.</p>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <b>W <span>Arcade</span> Admin</b>
+    <nav>
+      <button data-tab="numbers" class="on">Numbers</button>
+      <button data-tab="rewards">Rewards</button>
+      <button data-tab="challenge">Daily Challenge</button>
+      <button data-tab="settings">Settings</button>
+    </nav>
+    <span id="who" class="muted"></span>
+    <button class="btn alt" id="signout">Sign out</button>
+  </header>
+  <main>
+    <section id="numbers"></section>
+    <section id="rewards" hidden></section>
+    <section id="challenge" hidden></section>
+    <section id="settings" hidden></section>
+  </main>
+</div>
+
+<dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+
+<script type="module">
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+
+// Public values (the same ones the app ships with). All admin data is guarded
+// on the server by wa_is_admin(); this page holds no secrets.
+const sb = createClient("https://zkhfxcyvspfhtmjyiskq.supabase.co", "sb_publishable_JNLeD-SffDF4sRgf-ga4NQ_rJ1cCesJ");
+
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const pct = (a, b) => (a == null ? "–" : `${a}/${b} · ${b ? Math.round((100 * a) / b) : 0}%`);
+async function rpc(fn, args) {
+  const { data, error } = await sb.rpc(fn, args);
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+// ---------------------------------------------------------------- sign-in
+async function start() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) { $("#login").hidden = false; $("#app").hidden = true; return; }
+  let ok = false;
+  try { ok = await rpc("wa_is_admin"); } catch {}
+  if (!ok) {
+    $("#login").hidden = false; $("#app").hidden = true;
+    $("#loginMsg").innerHTML = `<span class="err">${esc(session.user.email)} isn't an admin.</span>`;
+    await sb.auth.signOut();
+    return;
+  }
+  $("#login").hidden = true; $("#app").hidden = false;
+  $("#who").textContent = session.user.email;
+  show("numbers");
+}
+$("#send").onclick = async () => {
+  const email = $("#email").value.trim().toLowerCase();
+  if (!email) return;
+  $("#send").disabled = true;
+  const { error } = await sb.auth.signInWithOtp({
+    email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname },
+  });
+  $("#send").disabled = false;
+  $("#loginMsg").innerHTML = error
+    ? `<span class="err">${esc(error.message)}</span>`
+    : `<span class="ok">Check ${esc(email)} for the link.</span> It works once, in this browser.`;
+};
+$("#signout").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_IN") start(); });
+
+// ---------------------------------------------------------------- tabs
+const loaders = { numbers: loadNumbers, rewards: loadRewards, challenge: loadChallenge, settings: loadSettings };
+function show(tab) {
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+  for (const k of Object.keys(loaders)) $("#" + k).hidden = k !== tab;
+  loaders[tab]().catch((e) => { $("#" + tab).innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+}
+document.querySelectorAll("nav button").forEach((b) => (b.onclick = () => show(b.dataset.tab)));
+
+// ---------------------------------------------------------------- numbers
+async function loadNumbers() {
+  const el = $("#numbers");
+  el.innerHTML = `<p class="muted">Loading…</p>`;
+  const m = await rpc("wa_admin_metrics", { p_days: 14 });
+  const today = m.daily[m.daily.length - 1] ?? {};
+  const s = m.streaks;
+  const due = (k) => m.cohorts.filter((c) => c[k] != null);
+  const rate = (k) => { const c = due(k); const n = c.reduce((a, x) => a + x.players, 0); return n ? Math.round((100 * c.reduce((a, x) => a + x[k], 0)) / n) + "%" : "–"; };
+  el.innerHTML = `
+    <h2>Today (UTC)</h2>
+    <div class="kpis">
+      ${kpi(today.players ?? 0, "players")}${kpi(today.rounds ?? 0, "rounds")}${kpi(today.sessions ?? 0, "app sessions")}
+      ${kpi(today.rounds_per_session ?? "–", "rounds per session")}${kpi(today.challenge_tries ?? 0, "challenge tries")}
+      ${kpi(m.players_total, "players ever")}${kpi(rate("d1"), "D1 return (14 days)")}${kpi(rate("d7"), "D7 return (14 days)")}
+    </div>
+    <h2>Return by sign-up day</h2>
+    <div class="card"><table><tr><th>Signed up</th><th>New players</th><th>Back day 1</th><th>Back day 7</th></tr>
+      ${m.cohorts.slice().reverse().map((c) => `<tr><td>${c.day}</td><td>${c.players}</td><td>${pct(c.d1, c.players)}</td><td>${pct(c.d7, c.players)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No sign-ups yet</td></tr>`}
+    </table><p class="muted" style="margin:8px 0 0">"–" means that day hasn't come yet. Counts only players who haven't deleted their data.</p></div>
+    <h2>Last 14 days</h2>
+    <div class="card"><table><tr><th>Day</th><th>Players</th><th>Rounds</th><th>Finished</th><th>Sessions</th><th>Rounds / session</th><th>Challenge tries</th><th>Challenge players</th><th>Tries bought</th></tr>
+      ${m.daily.slice().reverse().map((d) => `<tr><td>${d.day}</td><td>${d.players}</td><td>${d.rounds}</td><td>${d.rounds_finished}</td><td>${d.sessions}</td><td>${d.rounds_per_session ?? "–"}</td><td>${d.challenge_tries}</td><td>${d.challenge_players}</td><td>${d.tries_bought}</td></tr>`).join("")}
+    </table></div>
+    <h2>Streaks right now</h2>
+    <div class="card"><table><tr><th>Streak</th><th>0</th><th>1–2</th><th>3–6</th><th>7–13</th><th>14–29</th><th>30+</th><th>Best ever</th></tr>
+      <tr><td>Players</td><td>${s.live_0}</td><td>${s.live_1_2}</td><td>${s.live_3_6}</td><td>${s.live_7_13}</td><td>${s.live_14_29}</td><td>${s.live_30_plus}</td><td>${s.best_ever} days</td></tr></table></div>
+    <h2>Rewards</h2>
+    <div class="card"><table><tr><th>Partner · reward</th><th>Day</th><th>Unlocked</th><th>Opened</th><th>Code / link tapped</th></tr>
+      ${m.rewards.map((r) => `<tr><td>${esc(r.partner)} · ${esc(r.reward)}</td><td>${r.milestone}</td><td>${r.unlocked}</td><td>${r.revealed}</td><td>${r.clicked}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">No rewards loaded yet</td></tr>`}
+    </table></div>
+    <p class="muted"><button class="btn alt" id="ad-ads">Ad money lives in AdMob</button> Ad revenue and fill aren't here; see AdMob.</p>`;
+  $("#ad-ads").onclick = () => window.open("https://admob.google.com/", "_blank", "noopener");
+}
+const kpi = (n, l) => `<div class="card kpi"><div class="n">${esc(n)}</div><div class="l">${esc(l)}</div></div>`;
+
+// ---------------------------------------------------------------- rewards
+let partners = [];
+async function loadRewards() {
+  const el = $("#rewards");
+  partners = await rpc("wa_admin_partners");
+  el.innerHTML = `
+    <div class="row" style="margin-bottom:14px"><h2 style="margin:0;flex:1">Partners and rewards</h2>
+      <button class="btn" id="addPartner">+ Partner</button></div>
+    <p class="muted">Each partner can have rewards at day 7, 14 and 30. A player who reaches a milestone gets one active reward they qualify for (age, country, dates). Codes are shared: everyone gets the same one.</p>
+    ${partners.map(partnerCard).join("") || `<div class="card muted">No partners yet. Add the first one.</div>`}`;
+  $("#addPartner").onclick = () => editPartner(null);
+  el.querySelectorAll("[data-edit-partner]").forEach((b) => (b.onclick = () => editPartner(partners.find((p) => p.id === b.dataset.editPartner))));
+  el.querySelectorAll("[data-add-reward]").forEach((b) => (b.onclick = () => editReward(b.dataset.addReward, null)));
+  el.querySelectorAll("[data-edit-reward]").forEach((b) => {
+    const [pid, rid] = b.dataset.editReward.split("/");
+    b.onclick = () => editReward(pid, partners.find((p) => p.id === pid).rewards.find((r) => r.id === rid));
+  });
+}
+const partnerCard = (p) => `
+  <div class="card partner">
+    <div class="row">${p.logo_url ? `<img src="${esc(p.logo_url)}" alt="" width="36" height="36" style="border-radius:8px;object-fit:contain;background:#fff">` : ""}
+      <h3>${esc(p.name)}</h3><span class="pill ${p.active ? "on" : ""}">${p.active ? "ACTIVE" : "OFF"}</span>
+      <button class="btn alt" data-edit-partner="${p.id}">Edit</button><button class="btn" data-add-reward="${p.id}">+ Reward</button></div>
+    ${p.rewards.map((r) => `
+      <div class="reward"><span class="pill on" style="background:var(--yellow)">DAY ${r.milestone}</span>
+        <div class="t"><b>${esc(r.title)}</b>
+          <small>${r.code ? `Code ${esc(r.code)}` : ""}${r.code && r.link ? " · " : ""}${r.link ? `Link ${esc(r.link)}` : ""} · ${r.min_age}+ · ${r.countries ? esc(r.countries.join(", ")) : "all countries"}${r.starts_on || r.ends_on ? ` · ${r.starts_on ?? "…"} to ${r.ends_on ?? "…"}` : ""}</small>
+          <small>${r.unlocked} unlocked · ${r.revealed} opened · ${r.clicked} tapped</small></div>
+        <span class="pill ${r.active ? "on" : ""}">${r.active ? "ACTIVE" : "OFF"}</span>
+        <button class="btn alt" data-edit-reward="${p.id}/${r.id}">Edit</button></div>`).join("")}
+  </div>`;
+
+function dialog(html, onSave) {
+  const f = $("#dlgForm");
+  f.innerHTML = html + `<p class="err" id="dlgErr"></p><div class="row" style="justify-content:flex-end"><button class="btn alt" value="cancel" formnovalidate>Cancel</button><button class="btn" id="dlgSave" value="save">Save</button></div>`;
+  $("#dlgSave").onclick = async (e) => {
+    e.preventDefault();
+    if (!f.reportValidity()) return;
+    $("#dlgSave").disabled = true;
+    try { await onSave(new FormData(f)); $("#dlg").close(); loadRewards(); }
+    catch (err) { $("#dlgErr").textContent = err.message; }
+    finally { $("#dlgSave").disabled = false; }
+  };
+  $("#dlg").showModal();
+}
+const field = (name, label, value = "", attrs = "") => `<div><label for="f_${name}">${label}</label><input id="f_${name}" name="${name}" value="${esc(value)}" ${attrs}></div>`;
+const check = (name, label, on) => `<label style="display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--white)"><input type="checkbox" name="${name}" ${on ? "checked" : ""} style="width:auto"> ${label}</label>`;
+
+function editPartner(p) {
+  dialog(`<h3 style="margin-top:0">${p ? "Edit partner" : "New partner"}</h3><div class="grid">
+      ${field("name", "Brand name", p?.name, "required maxlength=60")}
+      ${field("logo_url", "Logo URL (square image, https)", p?.logo_url, "type=url")}</div>
+      ${check("active", "Active (its rewards can be given out)", p ? p.active : true)}`,
+    async (fd) => rpc("wa_admin_save_partner", { p: { id: p?.id ?? null, name: fd.get("name"), logo_url: fd.get("logo_url"), active: fd.get("active") === "on" } }));
+}
+
+function editReward(partnerId, r) {
+  dialog(`<h3 style="margin-top:0">${r ? "Edit reward" : "New reward"}</h3>
+      <div class="grid">
+        <div><label for="f_milestone">Streak day</label><select id="f_milestone" name="milestone">${[7, 14, 30].map((d) => `<option ${r?.milestone === d ? "selected" : ""}>${d}</option>`).join("")}</select></div>
+        ${field("title", "Title players see", r?.title, 'required maxlength=60 placeholder="20% off your first order"')}
+      </div>
+      <div style="margin-top:12px"><label for="f_body">Small print (optional)</label><textarea id="f_body" name="body" rows="2" maxlength="300">${esc(r?.body)}</textarea></div>
+      <div class="grid" style="margin-top:12px">
+        ${field("code", "Code (shared by everyone)", r?.code, "maxlength=40")}
+        ${field("link", "Link (https)", r?.link, "type=url")}
+        ${field("min_age", "Minimum age", r?.min_age ?? 13, "type=number min=13 max=99 required")}
+        ${field("countries", "Countries (blank = all; e.g. CA, AU)", r?.countries?.join(", ") ?? "")}
+        ${field("starts_on", "Starts (optional)", r?.starts_on ?? "", "type=date")}
+        ${field("ends_on", "Ends (optional)", r?.ends_on ?? "", "type=date")}
+      </div>
+      ${check("active", "Active", r ? r.active : true)}
+      <p class="muted">Needs a code, a link, or both. Changes apply to players who unlock it from now on.</p>`,
+    async (fd) => {
+      if (!fd.get("code").trim() && !fd.get("link").trim()) throw new Error("Add a code or a link.");
+      const countries = fd.get("countries").split(/[,\s]+/).map((x) => x.trim()).filter(Boolean);
+      return rpc("wa_admin_save_reward", { p: {
+        id: r?.id ?? null, partner_id: partnerId, milestone: Number(fd.get("milestone")), title: fd.get("title"), body: fd.get("body"),
+        code: fd.get("code"), link: fd.get("link"), min_age: Number(fd.get("min_age")), countries: countries.length ? countries : null,
+        starts_on: fd.get("starts_on"), ends_on: fd.get("ends_on"), active: fd.get("active") === "on" } });
+    });
+}
+
+// ---------------------------------------------------------------- daily challenge
+async function loadChallenge() {
+  const el = $("#challenge");
+  const c = await rpc("wa_admin_challenges");
+  const opts = (sel) => c.games.map((g) => `<option value="${g.key}" ${g.key === sel ? "selected" : ""}>${esc(g.name)}</option>`).join("");
+  el.innerHTML = `
+    <h2>Daily Challenge</h2>
+    <p class="muted">The server picks a game for each day (UTC; the day changes at 7 PM Eastern), never the same two days running. Change any day nobody has played yet.</p>
+    <div class="card"><table><tr><th>Day</th><th>Game</th><th>Tries</th><th></th></tr>
+      ${c.days.map((d) => {
+        const locked = d.day < c.today || d.tries > 0;
+        return `<tr class="${d.day === c.today ? "today" : ""}"><td>${d.day}${d.day === c.today ? " · today" : ""}</td>
+          <td>${locked ? esc(d.name) : `<select data-day="${d.day}" style="width:auto">${opts(d.game)}</select>`}</td>
+          <td>${d.tries}</td><td class="muted">${locked ? (d.day < c.today ? "over" : "being played") : ""}</td></tr>`;
+      }).join("")}
+    </table><p id="chMsg" class="muted" style="margin:8px 0 0"></p></div>`;
+  el.querySelectorAll("select[data-day]").forEach((s) => (s.onchange = async () => {
+    try { await rpc("wa_admin_set_challenge", { p_day: s.dataset.day, p_game: s.value }); $("#chMsg").innerHTML = `<span class="ok">Saved ${s.dataset.day}.</span>`; }
+    catch (e) { $("#chMsg").innerHTML = `<span class="err">${esc(e.message)}</span>`; loadChallenge(); }
+  }));
+}
+
+// ---------------------------------------------------------------- settings
+async function loadSettings() {
+  const el = $("#settings");
+  const c = await rpc("wa_admin_config");
+  el.innerHTML = `
+    <h2>Game settings</h2>
+    <div class="card"><form id="cfg"><div class="grid">
+      ${field("daily_xp_cap", "Daily XP cap (a streak day = reaching it)", c.daily_xp_cap, "type=number min=10 max=10000 required")}
+      ${field("challenge_free_tries", "Free Daily Challenge tries per day", c.challenge_free_tries, "type=number min=0 max=20 required")}
+    </div><p class="row" style="margin-top:14px"><button class="btn" id="cfgSave">Save</button><span id="cfgMsg"></span></p></form>
+    <p class="muted">These apply to everyone straight away. Raising the XP cap makes streak days harder to earn.</p></div>
+    <h2>Fixed rules</h2>
+    <div class="card muted">Minimum age ${c.min_age}+ · time zone change at most every ${c.tz_change_days} days · ${c.xp_per_entry} XP per game point. Ask Claude to change these.</div>`;
+  $("#cfgSave").onclick = async (e) => {
+    e.preventDefault();
+    if (!$("#cfg").reportValidity()) return;
+    const fd = new FormData($("#cfg"));
+    try { await rpc("wa_admin_save_config", { p: { daily_xp_cap: Number(fd.get("daily_xp_cap")), challenge_free_tries: Number(fd.get("challenge_free_tries")) } });
+          $("#cfgMsg").innerHTML = `<span class="ok">Saved.</span>`; }
+    catch (err) { $("#cfgMsg").innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+  };
+}
+
+start();
+</script>
+</body>
+</html>
